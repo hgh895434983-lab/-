@@ -30,6 +30,13 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Ensure Android SDK 36 platform and build-tools
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "Using SDK_ROOT=$SDK_ROOT"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
@@ -44,8 +51,14 @@ jobs:
 
       - name: Apply custom app icon & dark background
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq imagemagick > /dev/null
+          if ! command -v convert >/dev/null 2>&1 && ! command -v magick >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick > /dev/null
+          fi
+          IM_CMD="convert"
+          if command -v magick >/dev/null 2>&1; then
+            IM_CMD="magick"
+          fi
+
           SRC_ICON="public/pwa-512x512.png"
           SRC_MASK="public/pwa-maskable-512x512.png"
           RES_DIR="android/app/src/main/res"
@@ -59,9 +72,9 @@ jobs:
               fsz="${FG_SIZES[$density]}"
               dir="$RES_DIR/mipmap-$density"
               mkdir -p "$dir"
-              convert "$SRC_ICON" -resize "${lsz}x${lsz}" -alpha off "$dir/ic_launcher.png"
-              convert "$SRC_ICON" -resize "${lsz}x${lsz}" -alpha off "$dir/ic_launcher_round.png"
-              convert "$SRC_MASK" -resize "${fsz}x${fsz}" -alpha off "$dir/ic_launcher_foreground.png"
+              "$IM_CMD" "$SRC_ICON" -resize "${lsz}x${lsz}" -alpha off "$dir/ic_launcher.png"
+              "$IM_CMD" "$SRC_ICON" -resize "${lsz}x${lsz}" -alpha off "$dir/ic_launcher_round.png"
+              "$IM_CMD" "$SRC_MASK" -resize "${fsz}x${fsz}" -alpha off "$dir/ic_launcher_foreground.png"
             done
           fi
 
@@ -72,23 +85,13 @@ jobs:
       - name: Sync web assets to Android
         run: npx cap sync android
 
-      - name: Ensure required Android SDK platform is installed
-        run: |
-          COMPILE_SDK=$(grep -oE 'compileSdkVersion[[:space:]]*=[[:space:]]*[0-9]+' android/variables.gradle | grep -oE '[0-9]+' | head -n1 || echo "36")
-          echo "Detected compileSdkVersion=$COMPILE_SDK"
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-${COMPILE_SDK}" || {
-            echo "Fallback: installing android-36 and lowering compileSdk/targetSdk if android-${COMPILE_SDK} is unavailable"
-            sdkmanager "platforms;android-36"
-            sed -i "s/compileSdkVersion = ${COMPILE_SDK}/compileSdkVersion = 36/g" android/variables.gradle
-            sed -i "s/targetSdkVersion = ${COMPILE_SDK}/targetSdkVersion = 36/g" android/variables.gradle
-          }
-
-      - name: Build Debug APK
+      - name: Write local.properties and build Debug APK
         working-directory: android
         run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "sdk.dir=${SDK_ROOT}" > local.properties
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk ../zhuanpan-war-debug.apk
 
       - name: Upload APK Artifact
