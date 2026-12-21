@@ -1,0 +1,6 @@
+{
+  "name": "转盘战争",
+  "description": "2D横板魔幻双人对抗游戏，转动九宫格命运转盘召唤圣冠与深渊兵团，摧毁敌方堡垒。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
